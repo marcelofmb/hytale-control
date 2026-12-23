@@ -1,0 +1,195 @@
+name: hytale-control
+
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: hytale-tailscale
+    hostname: ${TS_HOSTNAME:-hytale-server}
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 256M
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - host_ip: "${WEB_BIND_IP:-0.0.0.0}"
+        target: 8080
+        published: "${WEB_PORT:-8080}"
+        protocol: tcp
+      - target: "${GAME_PORT:-5520}"
+        published: "${GAME_PORT:-5520}"
+        protocol: udp
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      TS_USERSPACE: "false"
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:---advertise-tags=tag:hytale-server}
+    volumes:
+      - type: bind
+        source: ${TS_HOST_STATE_DIR:-./tailscale-state}
+        target: /var/lib/tailscale
+      - type: volume
+        source: tailscale-sock
+        target: /var/run/tailscale
+    x-casaos:
+      envs:
+        - container: TS_AUTHKEY
+          description:
+            en_US: "Tailscale auth key (never hardcode; leave blank to authenticate via logs)"
+        - container: TS_STATE_DIR
+          description:
+            en_US: "Internal container path for Tailscale state (keep as /var/lib/tailscale)"
+        - container: TS_EXTRA_ARGS
+          description:
+            en_US: "Extra flags passed to tailscale up (default tags node for ACL isolation)"
+      ports:
+        - container: "8080"
+          description:
+            en_US: "Hytale Control Web UI (TCP)"
+        - container: "5520"
+          description:
+            en_US: "Hytale Dedicated Server Game Port (UDP / QUIC)"
+      volumes:
+        - container: /var/lib/tailscale
+          description:
+            en_US: "Persistent Tailscale node state directory"
+
+  hytale-control:
+    image: hytale-control:latest
+    build: .
+    container_name: hytale-control
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 130s
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,noexec,nosuid,nodev
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    mem_limit: ${MEMORY_LIMIT:-6G}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - type: bind
+        source: ${SERVER_DATA_DIR:-./server-data}
+        target: /server-data
+      - type: volume
+        source: tailscale-sock
+        target: /var/run/tailscale
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-in-env}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      SECRET_KEY: ${SECRET_KEY:-}
+      MOCK_SERVER: ${MOCK_SERVER:-true}
+      MEMORY_MIN: ${MEMORY_MIN:-4G}
+      MEMORY_MAX: ${MEMORY_MAX:-4G}
+      GAME_PORT: ${GAME_PORT:-5520}
+      START_COMMAND: ${START_COMMAND:-}
+      STOP_COMMAND: ${STOP_COMMAND:-/stop}
+      WORLD_DIR: ${WORLD_DIR:-worlds}
+      GRACEFUL_STOP_TIMEOUT: ${GRACEFUL_STOP_TIMEOUT:-30}
+      ALLOWED_EXECUTABLES: ${ALLOWED_EXECUTABLES:-java}
+      AUTO_START_SERVER: ${AUTO_START_SERVER:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-43200}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      SERVER_DATA_DIR: /server-data
+      TAILSCALE_SOCKET: ${TAILSCALE_SOCKET:-/var/run/tailscale/tailscaled.sock}
+      TS_HOSTNAME: ${TS_HOSTNAME:-hytale-server}
+    x-casaos:
+      envs:
+        - container: ADMIN_PASSWORD
+          description:
+            en_US: "Admin login password for the web panel (required unless ADMIN_PASSWORD_HASH is set)"
+        - container: ADMIN_PASSWORD_HASH
+          description:
+            en_US: "Optional Argon2id password hash (takes precedence over ADMIN_PASSWORD)"
+        - container: SECRET_KEY
+          description:
+            en_US: "Random signing key for session cookies (generate with: openssl rand -hex 32)"
+        - container: MOCK_SERVER
+          description:
+            en_US: "Set true to test with the built-in mock server, or false for HytaleServer.jar"
+        - container: MEMORY_MIN
+          description:
+            en_US: "Minimum JVM heap size used in the default START_COMMAND (e.g. 4G)"
+        - container: MEMORY_MAX
+          description:
+            en_US: "Maximum JVM heap size used in the default START_COMMAND (e.g. 4G)"
+        - container: GAME_PORT
+          description:
+            en_US: "Default Hytale UDP/QUIC game port (default: 5520)"
+        - container: START_COMMAND
+          description:
+            en_US: "Optional launch command override (leave blank for tuned Java 25 G1GC defaults)"
+        - container: STOP_COMMAND
+          description:
+            en_US: "Graceful shutdown command sent to server stdin (default: /stop)"
+        - container: WORLD_DIR
+          description:
+            en_US: "World folder relative to /server-data included in one-click backups"
+        - container: GRACEFUL_STOP_TIMEOUT
+          description:
+            en_US: "Seconds to wait for graceful shutdown before escalating to SIGTERM/SIGKILL"
+        - container: ALLOWED_EXECUTABLES
+          description:
+            en_US: "Comma-separated allowlist of bare executable names permitted in START_COMMAND"
+        - container: AUTO_START_SERVER
+          description:
+            en_US: "Automatically start the game server when the container starts"
+        - container: COOKIE_SECURE
+          description:
+            en_US: "Enable Secure flag on session cookies (set true when served over HTTPS)"
+        - container: SESSION_TTL_SECONDS
+          description:
+            en_US: "Session cookie expiration in seconds"
+        - container: TRUST_PROXY
+          description:
+            en_US: "Trust X-Forwarded-For from a reverse proxy for login rate limiting"
+      volumes:
+        - container: /server-data
+          description:
+            en_US: "Organized persistent storage (worlds, plugins, configs, backups, logs)"
+
+volumes:
+  tailscale-sock: {}
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: hytale-control
+  author: Community
+  category: Games
+  description:
+    en_US: "Lightweight Crafty-inspired web control panel for self-hosting a Hytale dedicated server with player management, organized file manager, plugin toggles, Tailscale sidecar networking, and one-click backups."
+  developer: Hytale Control
+  icon: https://raw.githubusercontent.com/<YOUR_GITHUB_USER>/hytale-control/main/static/icon.svg
+  index: /
+  port_map: "8080"
+  scheme: http
+  tagline:
+    en_US: "Self-hosted Hytale dedicated server panel with Tailscale"
+  title:
+    en_US: "Hytale Control"

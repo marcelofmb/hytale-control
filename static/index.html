@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Lightweight Crafty-inspired web control panel for self-hosting a Hytale dedicated server on CasaOS with Tailscale sidecar networking.">
+  <title>Hytale Control — Dedicated Server Panel</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script defer src="/static/js/app.js"></script>
+</head>
+<body>
+  <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p>Connecting to Hytale Control...</p>
+  </div>
+
+  <!-- Login View -->
+  <main id="login-view" class="login-view" hidden>
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="login-brand">
+        <img src="/static/icon.svg" alt="" class="brand-logo" width="48" height="48">
+        <div>
+          <h1 id="login-title" class="login-title">Hytale Control</h1>
+          <p class="login-subtitle">Dedicated Server Management</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form" autocomplete="off">
+        <div class="form-group">
+          <label for="login-password">Admin Password</label>
+          <div class="password-field">
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              maxlength="256"
+              required
+              autocomplete="current-password"
+              placeholder="Enter admin password"
+            >
+            <button
+              id="toggle-password-btn"
+              type="button"
+              class="btn-icon"
+              aria-label="Show password"
+              aria-pressed="false"
+            >
+              Show
+            </button>
+          </div>
+        </div>
+
+        <div id="login-error" class="alert alert-danger" role="alert" hidden></div>
+
+        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">
+          Sign In
+        </button>
+      </form>
+      <p class="login-footnote">Protected single-user session · HttpOnly cookie</p>
+    </section>
+  </main>
+
+  <!-- Main App Shell -->
+  <div id="app-view" class="app-shell" hidden>
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <img src="/static/icon.svg" alt="" class="brand-logo-sm" width="32" height="32">
+        <div class="sidebar-brand-text">
+          <span class="brand-name">Hytale Control</span>
+          <span id="mock-mode-badge" class="badge badge-amber" hidden>Mock Mode</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" role="tablist" aria-label="Panel sections">
+        <button id="nav-console" class="nav-item active" type="button" role="tab" aria-selected="true" aria-controls="tab-console" aria-current="page" data-tab="console">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span>Console</span>
+        </button>
+        <button id="nav-players" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="tab-players" data-tab="players">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span>Players</span>
+        </button>
+        <button id="nav-files" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="tab-files" data-tab="files">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span>File Manager</span>
+        </button>
+        <button id="nav-backups" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="tab-backups" data-tab="backups">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span>Backups</span>
+        </button>
+        <button id="nav-network" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="tab-network" data-tab="network">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span>Plugins &amp; Network</span>
+        </button>
+        <button id="nav-settings" class="nav-item" type="button" role="tab" aria-selected="false" aria-controls="tab-settings" data-tab="settings">
+          <span class="nav-indicator" aria-hidden="true"></span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="logout-btn" class="btn btn-ghost btn-block" type="button">
+          Sign Out
+        </button>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div class="server-identity">
+          <h1 id="page-title" class="page-title">Console</h1>
+          <div class="status-group" role="status" aria-live="polite">
+            <span id="server-status-dot" class="status-dot status-stopped" aria-hidden="true"></span>
+            <span id="server-status-text" class="status-text">Stopped</span>
+            <span id="server-pid-text" class="status-meta" hidden></span>
+          </div>
+        </div>
+
+        <div class="lifecycle-actions">
+          <button id="btn-start" type="button" class="btn btn-success">Start</button>
+          <button id="btn-stop" type="button" class="btn btn-warning">Stop</button>
+          <button id="btn-restart" type="button" class="btn btn-secondary">Restart</button>
+          <button id="btn-kill" type="button" class="btn btn-danger">Force Kill</button>
+        </div>
+      </header>
+
+      <!-- Resource Monitor Cards -->
+      <section class="metrics-grid" aria-label="Resource monitor">
+        <article class="metric-card">
+          <div class="metric-header">
+            <span class="metric-label">CPU Usage</span>
+            <span id="metric-cpu-value" class="metric-value">0.0%</span>
+          </div>
+          <div class="meter-track" aria-hidden="true">
+            <div id="metric-cpu-bar" class="meter-fill meter-cyan"></div>
+          </div>
+          <p id="metric-cpu-sub" class="metric-sub">Server process: 0.0%</p>
+        </article>
+
+        <article class="metric-card">
+          <div class="metric-header">
+            <span class="metric-label">Memory Usage</span>
+            <span id="metric-ram-value" class="metric-value">0 MB</span>
+          </div>
+          <div class="meter-track" aria-hidden="true">
+            <div id="metric-ram-bar" class="meter-fill meter-emerald"></div>
+          </div>
+          <p id="metric-ram-sub" class="metric-sub">0 MB / 0 MB (0.0%)</p>
+        </article>
+
+        <article class="metric-card">
+          <div class="metric-header">
+            <span class="metric-label">Server Uptime</span>
+            <span id="metric-uptime-value" class="metric-value">00:00:00</span>
+          </div>
+          <div class="meter-track" aria-hidden="true">
+            <div id="metric-disk-bar" class="meter-fill meter-slate"></div>
+          </div>
+          <p id="metric-disk-sub" class="metric-sub">Disk: 0 GB / 0 GB</p>
+        </article>
+      </section>
+
+      <!-- Tab: Console -->
+      <section id="tab-console" class="tab-panel active" role="tabpanel" aria-labelledby="nav-console">
+        <div class="panel console-panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <span id="ws-status-badge" class="badge badge-muted">Connecting...</span>
+              <span class="toolbar-hint">Live stdout / stderr stream</span>
+            </div>
+            <div class="toolbar-right">
+              <label class="toggle-control" for="autoscroll-toggle">
+                <input id="autoscroll-toggle" type="checkbox" checked>
+                <span>Auto-scroll</span>
+              </label>
+              <button id="clear-console-btn" type="button" class="btn btn-sm btn-secondary">
+                Clear View
+              </button>
+            </div>
+          </div>
+
+          <div id="console-output" class="console-output" role="log" tabindex="0" aria-label="Server console output"></div>
+
+          <form id="console-form" class="console-input-bar" autocomplete="off">
+            <span class="console-prompt" aria-hidden="true">&gt;</span>
+            <input
+              id="console-input"
+              type="text"
+              maxlength="512"
+              placeholder="Send a command to the server (e.g., help, status, /op add Alex, /stop)"
+              aria-label="Server console command"
+            >
+            <button id="console-send-btn" type="submit" class="btn btn-primary btn-sm">
+              Send
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Tab: Players -->
+      <section id="tab-players" class="tab-panel" role="tabpanel" aria-labelledby="nav-players" hidden>
+        <div class="panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <h2>Online Players</h2>
+              <span id="players-online-badge" class="badge badge-muted">0 online</span>
+            </div>
+            <div class="toolbar-right">
+              <span class="toolbar-hint">Parsed live from server console output</span>
+              <button id="refresh-players-btn" type="button" class="btn btn-sm btn-secondary">
+                Refresh
+              </button>
+            </div>
+          </div>
+          <div id="online-players-table-wrap" class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Player</th>
+                  <th>Joined (UTC)</th>
+                  <th class="col-actions-wide">Quick Actions</th>
+                </tr>
+              </thead>
+              <tbody id="online-players-tbody"></tbody>
+            </table>
+          </div>
+          <div id="online-players-empty" class="empty-state" hidden>
+            <p>No players online right now.</p>
+            <span>Start the server to detect joining players automatically from console logs.</span>
+          </div>
+        </div>
+
+        <div class="players-lists-grid">
+          <!-- Whitelist Card -->
+          <div class="panel">
+            <div class="panel-toolbar">
+              <div class="toolbar-left">
+                <h2>Whitelist</h2>
+                <span id="whitelist-state-badge" class="badge badge-muted">Disabled</span>
+              </div>
+              <button id="whitelist-toggle-btn" type="button" class="btn btn-sm btn-secondary">
+                Enable
+              </button>
+            </div>
+            <form id="whitelist-add-form" class="inline-add-form" autocomplete="off">
+              <input id="whitelist-player-input" type="text" maxlength="36" placeholder="Player name" required aria-label="Whitelist player name">
+              <button type="submit" class="btn btn-sm btn-primary">Add</button>
+            </form>
+            <ul id="whitelist-list" class="chip-list"></ul>
+            <p id="whitelist-empty" class="list-empty" hidden>No whitelisted players yet.</p>
+          </div>
+
+          <!-- Operators Card -->
+          <div class="panel">
+            <div class="panel-toolbar">
+              <div class="toolbar-left">
+                <h2>Operators / Admins</h2>
+                <span id="ops-count-badge" class="badge badge-muted">0</span>
+              </div>
+            </div>
+            <form id="ops-add-form" class="inline-add-form" autocomplete="off">
+              <input id="ops-player-input" type="text" maxlength="36" placeholder="Player name" required aria-label="Operator player name">
+              <button type="submit" class="btn btn-sm btn-primary">Grant OP</button>
+            </form>
+            <ul id="ops-list" class="chip-list"></ul>
+            <p id="ops-empty" class="list-empty" hidden>No operators assigned yet.</p>
+          </div>
+
+          <!-- Banned Players Card -->
+          <div class="panel">
+            <div class="panel-toolbar">
+              <div class="toolbar-left">
+                <h2>Banned Players</h2>
+                <span id="bans-count-badge" class="badge badge-muted">0</span>
+              </div>
+            </div>
+            <form id="ban-add-form" class="inline-add-form" autocomplete="off">
+              <input id="ban-player-input" type="text" maxlength="36" placeholder="Player name" required aria-label="Ban player name">
+              <input id="ban-reason-input" type="text" maxlength="120" placeholder="Reason (optional)" aria-label="Ban reason">
+              <button type="submit" class="btn btn-sm btn-danger">Ban</button>
+            </form>
+            <ul id="bans-list" class="chip-list"></ul>
+            <p id="bans-empty" class="list-empty" hidden>No banned players.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Organized File Manager -->
+      <section id="tab-files" class="tab-panel" role="tabpanel" aria-labelledby="nav-files" hidden>
+        <div id="config-running-warning" class="alert alert-warning" role="alert" hidden>
+          Server is currently running. Stop the server before editing configuration files, as Hytale may overwrite changes on shutdown.
+        </div>
+
+        <div class="panel">
+          <div class="section-pills" id="file-section-pills" aria-label="Quick-jump folders"></div>
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <nav id="file-breadcrumbs" class="breadcrumbs" aria-label="Current folder path"></nav>
+            </div>
+            <div class="toolbar-right">
+              <button id="refresh-files-btn" type="button" class="btn btn-sm btn-secondary">
+                Refresh
+              </button>
+              <button id="new-folder-btn" type="button" class="btn btn-sm btn-secondary">
+                New Folder
+              </button>
+              <label id="file-upload-label" class="btn btn-sm btn-primary file-upload-label" for="file-upload-input">
+                <span id="file-upload-text">Upload File</span>
+                <input id="file-upload-input" class="sr-only" type="file">
+              </label>
+            </div>
+          </div>
+
+          <div id="files-table-wrap" class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Size</th>
+                  <th>Modified (UTC)</th>
+                  <th class="col-actions-wide">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="files-tbody"></tbody>
+            </table>
+          </div>
+          <div id="files-empty" class="empty-state" hidden>
+            <p>This folder is empty.</p>
+            <span>Upload files or create a subfolder using the buttons above.</span>
+          </div>
+        </div>
+
+        <div id="editor-panel" class="panel editor-card" hidden>
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <span id="editor-filename" class="editor-filename">Select a file</span>
+              <span id="editor-readonly-badge" class="badge badge-muted" hidden>Read-only</span>
+              <span id="editor-dirty-indicator" class="badge badge-amber" hidden>Unsaved</span>
+            </div>
+            <div class="toolbar-right">
+              <span id="editor-meta" class="toolbar-hint"></span>
+              <button id="format-json-btn" type="button" class="btn btn-sm btn-secondary" hidden>
+                Format JSON
+              </button>
+              <button id="close-editor-btn" type="button" class="btn btn-sm btn-ghost">
+                Close
+              </button>
+              <button id="save-file-btn" type="button" class="btn btn-sm btn-primary" disabled>
+                Save Changes
+              </button>
+            </div>
+          </div>
+          <textarea
+            id="editor-textarea"
+            class="editor-textarea"
+            spellcheck="false"
+            aria-label="Configuration file editor"
+          ></textarea>
+        </div>
+      </section>
+
+      <!-- Tab: Backups -->
+      <section id="tab-backups" class="tab-panel" role="tabpanel" aria-labelledby="nav-backups" hidden>
+        <div class="panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <h2>World Backups</h2>
+              <span id="backup-world-label" class="badge badge-muted">Target: worlds</span>
+            </div>
+            <div class="toolbar-right">
+              <button id="refresh-backups-btn" type="button" class="btn btn-sm btn-secondary">
+                Refresh
+              </button>
+              <button id="create-backup-btn" type="button" class="btn btn-sm btn-primary">
+                Create World Backup
+              </button>
+            </div>
+          </div>
+
+          <div id="backups-table-wrap" class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Archive</th>
+                  <th>Created (UTC)</th>
+                  <th>Size</th>
+                  <th class="col-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="backups-tbody"></tbody>
+            </table>
+          </div>
+          <div id="backups-empty" class="empty-state" hidden>
+            <p>No backups created yet.</p>
+            <span>Click "Create World Backup" to generate a timestamped .zip archive in /server-data/backups.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Plugins & Tailscale Networking -->
+      <section id="tab-network" class="tab-panel" role="tabpanel" aria-labelledby="nav-network" hidden>
+        <div class="panel">
+          <div class="panel-toolbar">
+            <div class="toolbar-left">
+              <h2>Plugins &amp; Mods</h2>
+              <span id="plugins-count-badge" class="badge badge-muted">0</span>
+            </div>
+            <div class="toolbar-right">
+              <span class="toolbar-hint">Restart the server after toggling plugins</span>
+              <button id="refresh-plugins-btn" type="button" class="btn btn-sm btn-secondary">
+                Refresh
+              </button>
+              <label id="plugin-upload-label" class="btn btn-sm btn-primary file-upload-label" for="plugin-upload-input">
+                <span id="plugin-upload-text">Upload Plugin (.jar/.zip)</span>
+                <input id="plugin-upload-input" class="sr-only" type="file" accept=".jar,.zip">
+              </label>
+            </div>
+          </div>
+          <div id="plugins-table-wrap" class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Plugin</th>
+                  <th>Status</th>
+                  <th>Size</th>
+                  <th class="col-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="plugins-tbody"></tbody>
+            </table>
+          </div>
+          <div id="plugins-empty" class="empty-state" hidden>
+            <p>No plugins installed in /server-data/plugins.</p>
+            <span>Upload a .jar or .zip plugin archive to manage it here.</span>
+          </div>
+        </div>
+
+        <div class="network-grid">
+          <div class="panel info-panel">
+            <div class="panel-header-inline">
+              <h2>Tailscale Sidecar Status</h2>
+              <div class="toolbar-right">
+                <span id="ts-status-badge" class="badge badge-muted">Checking...</span>
+                <button id="refresh-ts-btn" type="button" class="btn btn-sm btn-secondary">
+                  Refresh
+                </button>
+              </div>
+            </div>
+            <dl class="info-list">
+              <div>
+                <dt>Backend State</dt>
+                <dd id="ts-backend-state">-</dd>
+              </div>
+              <div>
+                <dt>Node Hostname</dt>
+                <dd id="ts-hostname">-</dd>
+              </div>
+              <div>
+                <dt>MagicDNS Name</dt>
+                <dd id="ts-dns-name">-</dd>
+              </div>
+              <div>
+                <dt>Tailscale IPs</dt>
+                <dd id="ts-ips">-</dd>
+              </div>
+              <div>
+                <dt>Game Port (UDP / QUIC)</dt>
+                <dd id="ts-game-port">5520</dd>
+              </div>
+              <div>
+                <dt>Peers Online</dt>
+                <dd id="ts-peers-summary">0 / 0</dd>
+              </div>
+            </dl>
+            <p id="ts-note" class="field-hint"></p>
+            <ul id="ts-peers-list" class="chip-list"></ul>
+          </div>
+
+          <div class="panel info-panel">
+            <div class="panel-header-inline">
+              <h2>Node Sharing &amp; ACL Guide</h2>
+              <button id="copy-acl-btn" type="button" class="btn btn-sm btn-secondary">
+                Copy ACL Policy
+              </button>
+            </div>
+            <ol class="setup-steps">
+              <li>Set <code>TS_AUTHKEY</code> in your <code>.env</code> / CasaOS settings using a tagged key (<code>tag:hytale-server</code>).</li>
+              <li>In Tailscale Admin Console → <strong>Machines</strong>, open the node menu and click <strong>Share...</strong> to invite friends without adding them to your whole tailnet.</li>
+              <li>Paste the least-privilege Grants policy below under <strong>Access Controls</strong> so shared friends can only reach the Hytale UDP port (blocking the web panel).</li>
+              <li>Friends connect in Hytale via <strong>Direct Connect</strong> using <code id="ts-connect-hint">&lt;TAILSCALE_HOSTNAME&gt;:5520</code>.</li>
+            </ol>
+            <pre id="ts-acl-code" class="code-block"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Settings -->
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="nav-settings" hidden>
+        <div class="settings-grid">
+          <form id="settings-form" class="panel form-panel" autocomplete="off">
+            <div class="panel-header-compact">
+              <h2>Launch &amp; Backup Settings</h2>
+              <span id="settings-override-badge" class="badge badge-muted" hidden>Custom Override</span>
+            </div>
+
+            <div class="form-group">
+              <label for="setting-start-command">Start Command</label>
+              <input
+                id="setting-start-command"
+                type="text"
+                maxlength="1024"
+                required
+                placeholder="java -Xms4G -Xmx4G -jar HytaleServer.jar --assets Assets.zip"
+              >
+              <p class="field-hint">
+                Pre-filled with tuned Java 25 G1GC flags from <code>MEMORY_MIN</code>/<code>MEMORY_MAX</code> and <code>GAME_PORT</code>. Parsed safely without shell expansion.
+              </p>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="setting-stop-command">Graceful Stop Command</label>
+                <input
+                  id="setting-stop-command"
+                  type="text"
+                  maxlength="128"
+                  required
+                  placeholder="/stop"
+                >
+              </div>
+              <div class="form-group">
+                <label for="setting-stop-timeout">Shutdown Timeout (seconds)</label>
+                <input
+                  id="setting-stop-timeout"
+                  type="number"
+                  min="5"
+                  max="120"
+                  required
+                >
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="setting-world-dir">World Backup Directory</label>
+              <input
+                id="setting-world-dir"
+                type="text"
+                maxlength="256"
+                required
+                placeholder="worlds"
+              >
+              <p class="field-hint">Relative folder path inside /server-data archived during one-click backups.</p>
+            </div>
+
+            <div class="form-actions">
+              <button id="save-settings-btn" type="submit" class="btn btn-primary">
+                Save Settings
+              </button>
+              <button id="reset-settings-btn" type="button" class="btn btn-secondary">
+                Reset to Defaults
+              </button>
+            </div>
+          </form>
+
+          <aside class="panel info-panel">
+            <h2>Runtime Environment</h2>
+            <dl class="info-list">
+              <div>
+                <dt>Server Data Path</dt>
+                <dd id="info-data-dir">/server-data</dd>
+              </div>
+              <div>
+                <dt>JVM Heap Defaults</dt>
+                <dd id="info-heap-defaults">4G / 4G</dd>
+              </div>
+              <div>
+                <dt>Default Game Port</dt>
+                <dd id="info-game-port">5520 (UDP / QUIC)</dd>
+              </div>
+              <div>
+                <dt>Allowed Executables</dt>
+                <dd id="info-allowed-execs">java</dd>
+              </div>
+              <div>
+                <dt>Execution Mode</dt>
+                <dd id="info-exec-mode">Real Server</dd>
+              </div>
+              <div>
+                <dt>Container Isolation</dt>
+                <dd>Non-root UID 1000 · Read-only root · No Docker socket</dd>
+              </div>
+            </dl>
+            <p class="field-hint">
+              To switch between Mock Mode and the real Hytale dedicated server, update <code>MOCK_SERVER</code> in your CasaOS environment settings and restart the container.
+            </p>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+    <div class="modal-card">
+      <h2 id="confirm-title" class="modal-title">Confirm Action</h2>
+      <p id="confirm-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button id="confirm-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Folder Modal -->
+  <div id="folder-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title" hidden>
+    <form id="folder-form" class="modal-card" autocomplete="off">
+      <h2 id="folder-modal-title" class="modal-title">Create New Folder</h2>
+      <div class="form-group">
+        <label for="folder-name-input">Folder Name</label>
+        <input id="folder-name-input" type="text" maxlength="100" required placeholder="e.g. my-world">
+      </div>
+      <div class="modal-actions">
+        <button id="folder-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="folder-submit-btn" type="submit" class="btn btn-primary">Create</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+</body>
+</html>
