@@ -185,7 +185,7 @@ x-casaos:
   description:
     en_US: "Lightweight Crafty-inspired web control panel for self-hosting a Hytale dedicated server with player management, organized file manager, plugin toggles, Tailscale sidecar networking, and one-click backups."
   developer: Hytale Control
-  icon: https://raw.githubusercontent.com/<YOUR_GITHUB_USER>/hytale-control/main/static/icon.svg
+  icon: https://raw.githubusercontent.com/marcelofmb/hytale-control/main/static/icon.svg
   index: /
   port_map: "8080"
   scheme: http
