@@ -59,7 +59,7 @@ CasaOS / Docker Host
 
 1. **Build the image on your CasaOS host** (or push your fork to your private registry):
    ```bash
-   git clone https://github.com/<YOUR_GITHUB_USER>/hytale-control.git
+   git clone https://github.com/marcelofmb/hytale-control.git
    cd hytale-control
    docker build -t hytale-control:latest .
    ```
@@ -176,7 +176,9 @@ Sharing the `hytale-server` node lets friends join over WireGuard without openin
 
 ---
 
-## Security Architecture & Pre-Commit Checklist
+## Security Architecture
+
+See [SECURITY.md](SECURITY.md) for the full threat model and deployment boundaries.
 
 - **Zero Docker Socket:** `hytale-control` never mounts `/var/run/docker.sock`.
 - **Non-Root & Dropped Capabilities:** App runs as UID/GID `1000` with `cap_drop: [ALL]` and `no-new-privileges:true`. Only the `tailscale` sidecar receives `NET_ADMIN`, `NET_RAW`, and `/dev/net/tun`.
@@ -185,13 +187,13 @@ Sharing the `hytale-server` node lets friends join over WireGuard without openin
 - **XSS & Browser Hardening:** Strict `textContent` rendering everywhere (zero `innerHTML`), strict CSP (`script-src 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on `/api/*`.
 - **Streaming Upload Limits:** Uploads enforce a 100 MiB ceiling, sanitized single-segment filenames, and atomic temp-file replacement.
 
-### Before Pushing to GitHub
+## Running Tests
 
-- [ ] Confirm `.env`, `server-data/`, `tailscale-state/`, `backups/`, `*.zip`, `*.log`, `*.pem`, `*.key`, and `*.sock` are NOT staged (`git status`).
-- [ ] Review `git diff --cached` for passwords, `TS_AUTHKEY` values, Discord webhook URLs, personal paths, or real IPs (including `100.x.y.z` Tailscale IPs).
-- [ ] Run a secret scanner if available: `gitleaks detect --source . --verbose`.
-- [ ] Replace `<YOUR_GITHUB_USER>` in `docker-compose.yml` (`x-casaos.icon`) when publishing publicly.
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -v
+```
 
 ## License
 
-MIT
+[MIT](LICENSE)
